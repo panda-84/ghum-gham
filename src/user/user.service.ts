@@ -1,26 +1,75 @@
-import { Injectable } from '@nestjs/common';
+
+import {
+  Injectable,
+  ConflictException,
+} from '@nestjs/common';
+
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import * as bcrypt from 'bcryptjs';
+
 import { CreateUserDto } from './dto/create-user.dto.js';
-import { UpdateUserDto } from './dto/update-user.dto.js';
+import { User, UserDocument } from './dto/user.schema.js';
 
 @Injectable()
 export class UserService {
-  create(createUserDto: CreateUserDto) {
-    return 'This action adds a new user';
-  }
+  constructor(
+    @InjectModel(User.name)
+    private readonly userModel: Model<UserDocument>,
+  ) {}
 
-  findAll() {
-    return `This action returns all user`;
-  }
+  async register(createUserDto: CreateUserDto) {
+    const {
+      confirm_password: _confirm_password,
+      ...userData
+    } = createUserDto;
 
-  findOne(id: number) {
-    return `This action returns a #${id} user`;
-  }
+    const email = userData.email.toLowerCase();
 
-  update(id: number, updateUserDto: UpdateUserDto) {
-    return `This action updates a #${id} user`;
-  }
+    const existingUser = await this.userModel
+      .findOne({ email })
+      .exec();
 
-  remove(id: number) {
-    return `This action removes a #${id} user`;
+    if (existingUser) {
+      throw new ConflictException('Email already registered');
+    }
+
+    const hashedPassword = await bcrypt.hash(
+      userData.password,
+      12,
+    );
+
+    try {
+      const user = await this.userModel.create({
+        ...userData,
+        email,
+        password: hashedPassword,
+      });
+
+      return {
+        message: 'User registered successfully',
+        user: {
+          id: user._id,
+          email: user.email,
+          username: user.username,
+          phone_number: user.phone_number,
+          password:user.password,
+          createdAt: user.createdAt,
+        },
+      };
+    } catch (error) {
+      if (
+        typeof error === 'object'
+        && error !== null
+        && 'code' in error
+        && error.code === 11000
+      ) {
+        throw new ConflictException(
+          'Email or username already registered',
+        );
+      }
+
+      throw error;
+    }
   }
 }
